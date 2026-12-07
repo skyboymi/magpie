@@ -197,3 +197,50 @@ func TestStorePackagesNotTheMachinesInTests(t *testing.T) {
 		t.Fatalf("a test read this machine's Store packages: %d of them, %v", len(got), got[:min(len(got), 3)])
 	}
 }
+
+// A test binary testenv isolated never reads Windows' Uninstall registry for
+// desktop apps, Cursor Private Inference or Reasonix Studio: on a Windows
+// machine with Antigravity installed, library's tests saw the app beside agy
+// or another computer's (#9289, #8892, #8893).
+func TestRegisteredAppsNotTheMachinesInTests(t *testing.T) {
+	if !proc.Isolated() {
+		t.Fatal("agent's tests run outside testenv's home")
+	}
+	guid := desktopApps["antigravity"].guid
+	if dir, v := registeredApp(guid); dir != "" || v != "" {
+		t.Errorf("a test read this machine's registered Antigravity app: %q %q", dir, v)
+	}
+	if dirs := cursorLocalInstalledDirs(); len(dirs) != 0 {
+		t.Errorf("a test read this machine's Cursor Private Inference installs: %v", dirs)
+	}
+	if dirs := reasonixInstalledDirs(); len(dirs) != 0 {
+		t.Errorf("a test read this machine's Reasonix Studio installs: %v", dirs)
+	}
+
+	at := filepath.Join(t.TempDir(), "antigravity")
+	wasRead, wasCursor, wasReasonix := windowsRegistryRead, cursorLocalRegistryDirs, reasonixRegistryDirs
+	t.Cleanup(func() {
+		windowsRegistryRead, cursorLocalRegistryDirs, reasonixRegistryDirs = wasRead, wasCursor, wasReasonix
+	})
+	windowsRegistryRead = func(hive, key, name string) string {
+		if hive == "HKCU" && key == `Software\`+guid && name == "InstallLocation" {
+			return at
+		}
+		if hive == "HKCU" && key == `Software\Microsoft\Windows\CurrentVersion\Uninstall\`+guid && name == "DisplayVersion" {
+			return "2.30.0"
+		}
+		return ""
+	}
+	cursorLocalRegistryDirs = func() []string { return []string{filepath.Join(t.TempDir(), "cursor")} }
+	reasonixRegistryDirs = func() []string { return []string{filepath.Join(t.TempDir(), "reasonix")} }
+
+	if dir, v := registeredApp(guid); dir != "" || v != "" {
+		t.Errorf("isolated registeredApp read the registry: %q %q", dir, v)
+	}
+	if dirs := cursorLocalInstalledDirs(); len(dirs) != 0 {
+		t.Errorf("isolated cursorLocalInstalledDirs read the registry: %v", dirs)
+	}
+	if dirs := reasonixInstalledDirs(); len(dirs) != 0 {
+		t.Errorf("isolated reasonixInstalledDirs read the registry: %v", dirs)
+	}
+}

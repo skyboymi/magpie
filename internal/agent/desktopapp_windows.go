@@ -20,17 +20,13 @@ func installedWindowsStorePackages() []string {
 }
 
 func installedWindowsStorePackageRoot(pkg string) string {
-	return readRegistry("HKCU", appxPackagesKey+`\`+pkg, "PackageRootFolder")
+	return readWindowsRegistry("HKCU", appxPackagesKey+`\`+pkg, "PackageRootFolder")
 }
 
-// registeredWindowsApp reads what an electron-builder installer
-// registered for the app with guid (registeredIn), for the current user
-// or for all users, in the 64-bit view and then the 32-bit one.
-func registeredWindowsApp(guid string) (dir, version string) {
-	return registeredIn(guid, readRegistry)
-}
-
-func readRegistry(hive, path, name string) string {
+// readWindowsRegistry reads a string value under a Windows registry hive,
+// for the current user or for all users, in the 64-bit view and then the
+// 32-bit one.
+func readWindowsRegistry(hive, path, name string) string {
 	root := registry.CURRENT_USER
 	if hive == "HKLM" {
 		root = registry.LOCAL_MACHINE

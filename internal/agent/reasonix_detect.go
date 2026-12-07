@@ -13,10 +13,22 @@ import (
 	"github.com/yetone/magpie/internal/proc"
 )
 
+// reasonixRegistryDirs reads where Windows' Uninstall registry says
+// Reasonix Studio is installed; a var so tests on any OS can verify
+// isolation.
+var reasonixRegistryDirs = reasonixStudioDirs
+
+func reasonixInstalledDirs() []string {
+	if proc.Isolated() {
+		return nil
+	}
+	return reasonixRegistryDirs()
+}
+
 func reasonixDetected(home string) bool {
 	switch runtime.GOOS {
 	case "windows":
-		for _, dir := range reasonixStudioDirs() {
+		for _, dir := range reasonixInstalledDirs() {
 			if (isFile(filepath.Join(dir, "Reasonix Studio.exe")) || isFile(filepath.Join(dir, "reasonix-studio.exe"))) &&
 				reasonixStudioPackage(filepath.Join(dir, "resources", "app.asar")) {
 				return true

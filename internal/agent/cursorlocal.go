@@ -51,9 +51,20 @@ var cursorLocalApp = func() string {
 	cursorLocalSeen.Lock()
 	defer cursorLocalSeen.Unlock()
 	if time.Since(cursorLocalSeen.at) > 30*time.Second {
-		cursorLocalSeen.app, cursorLocalSeen.at = findCursorLocal(cursorLocalRoots(), cursorLocalInstalls()...), time.Now()
+		cursorLocalSeen.app, cursorLocalSeen.at = findCursorLocal(cursorLocalRoots(), cursorLocalInstalledDirs()...), time.Now()
 	}
 	return cursorLocalSeen.app
+}
+
+// cursorLocalRegistryDirs reads where Windows' Uninstall registry says the
+// build is installed; a var so tests on any OS can verify isolation.
+var cursorLocalRegistryDirs = cursorLocalInstalls
+
+func cursorLocalInstalledDirs() []string {
+	if proc.Isolated() {
+		return nil
+	}
+	return cursorLocalRegistryDirs()
 }
 
 // cursorLocalSeen is where the build was last found, looked for again

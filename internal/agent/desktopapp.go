@@ -301,7 +301,23 @@ func storePackageRoot(pkg string) string {
 // windowsRegisteredApp is the folder and version an installer registered
 // the app with guid under on Windows (registeredIn), "" elsewhere or when
 // none is; a var so tests never read the machine's own registry.
-var windowsRegisteredApp = registeredWindowsApp
+// In a test binary testenv isolated it is none: the Uninstall registry is
+// the machine's own, which no home or PATH a test stages takes away, so on
+// a Windows machine with Antigravity installed library's tests saw the app
+// beside agy or another computer's (#9289, #8892, #8893). Only agent's own
+// TestMain stood in for it before.
+var windowsRegisteredApp = registeredApp
+
+// windowsRegistryRead reads one string value from the Windows registry; a
+// var so tests on any OS can verify isolation.
+var windowsRegistryRead registryRead = readWindowsRegistry
+
+func registeredApp(guid string) (dir, version string) {
+	if proc.Isolated() {
+		return "", ""
+	}
+	return registeredIn(guid, windowsRegistryRead)
+}
 
 // registryRead is a string value of a key under a Windows registry hive
 // ("HKCU" or "HKLM"), "" when there is none.
