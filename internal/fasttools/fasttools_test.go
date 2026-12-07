@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -300,14 +303,64 @@ func TestApplyEditsDryRunVerify(t *testing.T) {
 // output, a pass shows none.
 func TestRunChecks(t *testing.T) {
 	dir := t.TempDir()
-	began := time.Now()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inFlight, most atomic.Int32
+	both, stop := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	var wg sync.WaitGroup
+	t.Cleanup(func() {
+		close(stop)
+		_ = ln.Close()
+		wg.Wait()
+	})
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			wg.Add(1)
+			go func(c net.Conn) {
+				defer wg.Done()
+				defer c.Close()
+				n := inFlight.Add(1)
+				defer inFlight.Add(-1)
+				for {
+					m := most.Load()
+					if n <= m || most.CompareAndSwap(m, n) {
+						break
+					}
+				}
+				if n >= 2 {
+					once.Do(func() { close(both) })
+				}
+				select {
+				case <-both:
+				case <-stop:
+				case <-time.After(10 * time.Second):
+				}
+			}(c)
+		}
+	}()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' " + checkHoldArg + " " + ln.Addr().String()
+	if runtime.GOOS == "windows" {
+		hold = "& '" + strings.ReplaceAll(exe, "'", "''") + "' " + checkHoldArg + " " + ln.Addr().String()
+	}
 	out := mustCall(t, "run_checks", map[string]any{"cwd": dir, "commands": []any{
 		map[string]any{"cmd": "echo quiet-pass", "name": "pass"},
 		map[string]any{"cmd": "echo loud-failure; exit 2", "name": "fail"},
-		"sleep 2",
-		"sleep 2",
+		hold,
+		hold,
 	}})
-	took := time.Since(began)
 	for _, want := range []string{"3 of 4 passed", "ok   pass", "FAIL fail: exit 2", "  loud-failure"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
@@ -316,9 +369,8 @@ func TestRunChecks(t *testing.T) {
 	if strings.Contains(out, "quiet-pass") {
 		t.Errorf("a pass showed its output:\n%s", out)
 	}
-	// two 2s sleeps one after the other take 4s; side by side, 2
-	if took > 3500*time.Millisecond {
-		t.Errorf("the checks ran one after another: %v", took)
+	if got := most.Load(); got < 2 {
+		t.Errorf("the checks ran one after another: at most %d in flight at once, want 2", got)
 	}
 }
 
